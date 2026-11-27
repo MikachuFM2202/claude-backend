@@ -32,6 +32,12 @@ The floor plan follows Dunder Mifflin Scranton: the entrance opens on reception,
 
 Every repeated piece is one `InstancedMesh` per material, so the whole building costs ~120 draw calls however many desks it has, and the floor uses 12-triangle tiles instead of the kit's bevelled ones (half the scene's triangles). Lighting is the Home Map's warm hemisphere plus one shadowed sun; after dark, soft light pools appear under the ceiling lights and the bulbs glow instead of adding real lights.
 
+## The paid wing and the Registry
+
+Everything that needs a paid plan or credits works in the **paid wing**, a building west of the rec wing, through the door in the BIM lab. That covers skills that call the inference.sh CLI (`belt`) and the plugins and MCP servers listed in `PAID` in `server.mjs`. Free sign-ins and free tiers (`ACCOUNT`) stay where they were, with a "free tier" badge. Both lists are kept by hand: add a line when a new service arrives.
+
+**Registry** lists every plugin, MCP server and skill with its cost (Paid, Free tier, Free filters). **Advice** shows what to trim or fix, each with the command to run: paid skills with a free swap where one exists, paid services, servers waiting for sign-in, and disabled plugins.
+
 ## Live online (password)
 
 The GitHub Pages site shows the real office when you unlock it with the password:

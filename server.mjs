@@ -48,6 +48,7 @@ function pluginInfo(name) {
   const servers = mcpFile.mcpServers || mcpFile;
   const skillsDir = path.join(dir, 'skills');
   return {
+    name: meta.name,
     author: typeof meta.author === 'string' ? meta.author : meta.author?.name,
     desc: meta.description,
     version: meta.version,
@@ -111,8 +112,11 @@ export function roster() {
     }
   }
   for (const [key, on] of Object.entries(enabled)) {
-    const name = key.split('@')[0].replace(/~g2$/, '');
-    const info = pluginInfo(name);
+    const dirName = key.split('@')[0].replace(/~g2$/, '');
+    const info = pluginInfo(dirName);
+    // synced plugins live in folders named by a UUID: use the plugin's own name, so its tool calls find it
+    // and a plugin installed both ways becomes one character
+    const name = /^[0-9a-f]{8}-[0-9a-f]{4}-/.test(dirName) && info.name ? info.name : dirName;
     const base = castById[name];
     add({
       id: name, name: base?.name || name, enabled: !!on, source: key.split('@')[1],
@@ -134,6 +138,7 @@ export function roster() {
 
   for (const c of chars.values()) {
     if (needsAuth.includes(c.id)) c.needsAuth = true;
+    Object.assign(c, priceTier(c));
     c.vendor ||= 'other';
     c.url ||= c.kind === 'boss' ? 'https://claude.com/product/claude-code' : ['core', 'archive', 'reception', 'hr'].includes(c.kind) ? 'https://code.claude.com/docs/en/overview' : undefined;
   }
@@ -141,6 +146,65 @@ export function roster() {
   Object.assign(chars.get('hooks'), { hooks });
   Object.assign(chars.get('memory'), { memory: memory() });
   return [...chars.values()];
+}
+
+// ------------------------------------------------------------------ cost: who needs a paid account
+// 'paid': does nothing useful without a paid plan or credits (they work in the paid wing).
+// 'account': free sign-in or a free tier. Anything else runs free on this Mac.
+// ponytail: a short hand-kept list for plugins and MCP servers (checked 27 Nov 2026), plus one test for skills that
+// call the inference.sh CLI; add a line to PAID or ACCOUNT when a new service arrives.
+const PAID = {
+  'runway-api': 'Runway API credits', 'sp-global': 'S&P Capital IQ subscription', 'datarobot-agent-skills': 'DataRobot licence',
+  'brightdata-plugin': 'Bright Data plan (free trial only)', 'abracadabrax-image-video': 'Abracadabrax credits', 'creative-claw': 'Creative Claw credits',
+};
+const ACCOUNT = {
+  animatedwebs: 'free sign-in; Pro plan for source code', 'browser-use': 'local Chrome free; cloud browsers paid', b12: 'B12 account',
+  'b12-claude-plugin': 'B12 account', 'commercial-legal': 'your legal tools (Ironclad, iManage, Google Drive)', 'zoom-plugin': 'Zoom account',
+  canva: 'Canva account', figma: 'Figma account', sentry: 'Sentry account', context7: 'Context7 sign-in', render: 'Render account', expo: 'Expo account',
+  'cloudflare-developer-platform': 'Cloudflare account', github: 'GitHub sign-in', craft: 'Craft account', gmail: 'Google account', 'google-drive': 'Google account',
+  'microsoft-365': 'Microsoft account', '21st': '21st.dev account for hosted AI', 'learn-with-coursera': 'Coursera account', superdesign: 'Superdesign account',
+  hunyuan3d: 'Hugging Face login for textured models', codex: 'OpenAI account', 'agent-memory': 'hosted memory service',
+};
+const skillCost = new Map();
+function costOfSkill(id) {
+  if (skillCost.has(id)) return skillCost.get(id);
+  let text = '';
+  try { text = fs.readFileSync(path.join(CLAUDE, 'skills', id, 'SKILL.md'), 'utf8'); } catch { /* a skill without a SKILL.md costs nothing */ }
+  const runs = (text.match(/\b(belt|infsh)\s+(app\s+run|run|login|apps?)\b/gi) || []).length;
+  const mentions = (text.match(/inference\.sh/gi) || []).length;
+  const out = runs >= 2 || mentions >= 8 ? { cost: 'paid', costWhy: 'inference.sh account and credits', costVia: 'inference.sh' } : {};
+  skillCost.set(id, out);
+  return out;
+}
+export function priceTier(c) {
+  if (c.kind === 'skill' && !c.core) return costOfSkill(c.id);
+  if (PAID[c.id]) return { cost: 'paid', costWhy: PAID[c.id] };
+  if (ACCOUNT[c.id]) return { cost: 'account', costWhy: ACCOUNT[c.id] };
+  if (c.needsAuth) return { cost: 'account', costWhy: 'needs sign-in' };
+  return {};
+}
+// Recommendations for the Registry: what to fix, trim or swap, from what is installed right now.
+const FREE_SWAP = {
+  'ai-3d-generation': 'hunyuan3d and triposr MCP servers (free, already here)', 'agent-browser': 'playwright or claude-in-chrome (free, already here)',
+  'web-search': "Claude Code's own WebSearch", claude: 'Claude Code itself', 'python-executor': 'the Bash tool', 'background-removal': 'rembg (pip, runs offline)',
+  'speech-to-text': 'whisper.cpp (runs offline)', 'ai-image-generation': 'image-generation prompting guide plus a free tier', 'remotion-render': 'Remotion locally (npx remotion render)',
+};
+export function advice(chars) {
+  const out = [];
+  const paidSkills = chars.filter((c) => c.kind === 'skill' && c.cost === 'paid');
+  if (paidSkills.length) out.push({
+    title: `${paidSkills.length} skills need an inference.sh account`, why: 'They call the paid belt CLI, which is not installed here. Remove them, or keep only the guides you read for advice.',
+    items: paidSkills.map((c) => ({ name: c.id, why: FREE_SWAP[c.id] ? `free instead: ${FREE_SWAP[c.id]}` : 'paid only', cmd: `npx skills remove ${c.id} -g` })),
+  });
+  const paid = chars.filter((c) => c.kind !== 'skill' && c.cost === 'paid');
+  if (paid.length) out.push({ title: `${paid.length} paid plugins and MCP servers`, why: 'Each needs a paid plan or credits. Disable the ones you have no account for.', items: paid.map((c) => ({ name: c.name || c.id, why: c.costWhy, cmd: c.kind === 'mcp' && !c.source ? `claude mcp remove ${c.id} -s user` : `/plugin disable ${c.id}` })) });
+  const auth = chars.filter((c) => c.needsAuth);
+  if (auth.length) out.push({ title: `${auth.length} waiting for sign-in`, why: 'Installed but not signed in, so their tools do nothing yet. Run /mcp and pick each one, or remove it.', items: auth.map((c) => ({ name: c.name || c.id, why: c.costWhy || 'needs sign-in', cmd: '/mcp' })) });
+  const off = chars.filter((c) => c.enabled === false && ['plugin', 'mcp'].includes(c.kind));
+  if (off.length) out.push({ title: `${off.length} disabled`, why: 'Switched off. Uninstall what you no longer need to keep the list short.', items: off.map((c) => ({ name: c.name || c.id, why: c.desc ? String(c.desc).slice(0, 90) : 'disabled', cmd: `/plugin uninstall ${c.id}` })) });
+  const skills = chars.filter((c) => c.kind === 'skill' && !c.core).length;
+  if (skills > 60) out.push({ title: `${skills} skills load into every session`, why: 'Every skill adds a line to every session. Trimming unused ones leaves more room for your work.', items: [] });
+  return out;
 }
 
 // ------------------------------------------------------------------ activity
@@ -1092,8 +1156,10 @@ async function spotifyAccess() {
 async function spotifyApi(method, p) {
   const token = await spotifyAccess();
   if (!token) return { status: 401 };
-  const r = await fetch(`https://api.spotify.com/v1${p}`, { method, headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) });
-  const text = await r.text();
+  // offline, no DNS or a timeout: status 0, never an unhandled rejection (that used to take the server down)
+  const r = await fetch(`https://api.spotify.com/v1${p}`, { method, headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) }).catch(() => null);
+  if (!r) return { status: 0 };
+  const text = await r.text().catch(() => '');
   let j = null; try { j = text ? JSON.parse(text) : null; } catch { /* empty */ }
   return { status: r.status, j };
 }
@@ -1192,7 +1258,7 @@ async function state() {
   const [deliveries, ci, wlHeat, rep, mus, use] = await Promise.all([commits(), builds(), heat(), report(ids), music(), usage()]);
   const [career, branchList] = await Promise.all([careers(ids), branches()]);
   const money = costs(); // complete transcripts, not just the tails: replaces the activity's payroll
-  return { live: true, now: Date.now(), machine: PUSH?.machine, hq: WL || undefined, characters: chars, ...act, payroll: money.payroll, cost: money.cost, dundies: dundiesFor(act.replay), deliveries, builds: ci, heat: wlHeat, report: rep, careers: career, branches: branchList, hr: hrState(chars), wlLinks: wlLinks(), music: mus, usage: use };
+  return { live: true, now: Date.now(), machine: PUSH?.machine, hq: WL || undefined, characters: chars, ...act, payroll: money.payroll, cost: money.cost, dundies: dundiesFor(act.replay), deliveries, builds: ci, heat: wlHeat, report: rep, careers: career, branches: branchList, hr: hrState(chars), advice: advice(chars), wlLinks: wlLinks(), music: mus, usage: use };
 }
 
 // ------------------------------------------------------------------ push to the online office
@@ -1358,7 +1424,8 @@ if (process.argv.includes('--snapshot')) {
           const now = await music(true);
           const [method, p] = cmd === 'next' ? ['POST', '/me/player/next'] : cmd === 'previous' ? ['POST', '/me/player/previous'] : now?.playing ? ['PUT', '/me/player/pause'] : ['PUT', '/me/player/play'];
           const r = await spotifyApi(method, p);
-          if (r.status === 403) error = 'Controls need Spotify Premium.';
+          if (!r.status) error = 'Can’t reach Spotify right now. Check the connection.';
+          else if (r.status === 403) error = 'Controls need Spotify Premium.';
           else if (r.status === 404) error = 'No active device: start playing somewhere first.';
           else if (r.status >= 400) error = r.j?.error?.message || `Spotify said HTTP ${r.status}`;
         } else await osa([`tell ${SPOTIFY} to ${SPOTIFY_CMD[cmd]}`]);

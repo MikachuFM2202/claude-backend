@@ -460,6 +460,8 @@ export class Agent {
 // ------------------------------------------------------------------ hiring: who sits where
 const free = (list) => list.find((s) => !s.owner);
 export function seatFor(def) {
+  // paid plugins, MCP servers and skills work in the paid wing while it has a free desk
+  if (def.cost === 'paid' && ['plugin', 'skill', 'mcp'].includes(def.kind)) { const d = free(layout.paidDesks); if (d) return d; }
   switch (def.kind) {
     case 'boss': return layout.boss;
     case 'archive': return layout.archive;

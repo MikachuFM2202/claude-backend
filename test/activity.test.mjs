@@ -309,3 +309,18 @@ test('phone alerts: permission at once, a finished turn only after a long one', 
   assert.equal(alertFor({ ...j, hook_event_name: 'Notification', message: 'Claude needs your permission to use Bash' }, null, 'permission', 0, now).body, 'Claude needs your permission to use Bash');
   assert.equal(alertFor(j, 'reply', 'reply', 0, now), null); // no change, no alert
 });
+
+test('price tiers: paid services go to the paid wing, sign-ins are a free tier, advice lists what to trim', async () => {
+  const { priceTier, advice } = await import('../server.mjs');
+  assert.equal(priceTier({ id: 'runway-api', kind: 'plugin' }).cost, 'paid');
+  assert.equal(priceTier({ id: 'figma', kind: 'mcp' }).cost, 'account');
+  assert.equal(priceTier({ id: 'some-mcp', kind: 'mcp', needsAuth: true }).cost, 'account');
+  assert.equal(priceTier({ id: 'playwright', kind: 'mcp' }).cost, undefined);
+  const groups = advice([
+    { id: 'kling', kind: 'skill', cost: 'paid' }, { id: 'runway-api', kind: 'plugin', cost: 'paid', costWhy: 'Runway API credits', source: 'synced' },
+    { id: 'canva', kind: 'mcp', needsAuth: true }, { id: 'old', kind: 'plugin', enabled: false },
+  ]);
+  assert.deepEqual(groups.map((g) => g.items.length), [1, 1, 1, 1]);
+  assert.equal(groups[0].items[0].cmd, 'npx skills remove kling -g');
+  assert.equal(groups[1].items[0].cmd, '/plugin disable runway-api');
+});

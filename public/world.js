@@ -58,7 +58,7 @@ scene.add(hemi);
 const sun = new THREE.DirectionalLight('#FFFFFF', 2.3);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -54, right: 54, top: 26, bottom: -26, near: 1, far: 170 });
+Object.assign(sun.shadow.camera, { left: -82, right: 54, top: 26, bottom: -26, near: 1, far: 170 });
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.03;
 sun.target.position.set(13, 0, 0);
@@ -186,7 +186,7 @@ function commitKit() {
 }
 
 // ------------------------------------------------------------------ navigation grid (0.5 m cells, A*)
-const X0 = -46, Z0 = -19, CELL = 0.5, GW = 216, GH = 76;
+const X0 = -66, Z0 = -19, CELL = 0.5, GW = 256, GH = 76;
 const grid = new Uint8Array(GW * GH);
 export const cellOf = (x, z) => [clamp(Math.floor((x - X0) / CELL), 0, GW - 1), clamp(Math.floor((z - Z0) / CELL), 0, GH - 1)];
 export const centre = (i, j) => [X0 + (i + 0.5) * CELL, Z0 + (j + 0.5) * CELL];
@@ -196,8 +196,9 @@ export const WLB = { x0: 31, x1: 61, z0: -11, z1: 9 };
 export const TERM = { x0: 21.5, x1: 29.5, z0: 1, z1: 10 }; // the terminal annex between the two buildings
 export const DM = { x0: 21.5, x1: 29.5, z0: -9, z1: 1 };   // the Scranton branch, through a door in the terminals' north wall
 export const REC = { x0: -40, x1: -20, z0: -13, z1: 13 };  // the rec wing west of the main office, through its doors
+export const PAIDW = { x0: -60, x1: -40, z0: -13, z1: 13 }; // the paid wing west of the rec wing, through the BIM lab
 export const ASSEMBLY = { x0: -10, x1: 2, z0: 12.6, z1: 17 }; // the lawn outside the front door: fire drills
-let hqOn = false;
+let hqOn = false, paidOn = false;
 export const buildingOf = (x) => (x > 30.5 ? 'wl' : x > 20.5 ? 'term' : 'main');
 function bakeGrid() {
   const PAD = 0.24;
@@ -208,7 +209,7 @@ function bakeGrid() {
   const inside = (x, z, b) => x > b.x0 + 0.2 && x < b.x1 - 0.2 && z > b.z0 + 0.2 && z < b.z1 - 0.2;
   for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
     const [x, z] = centre(i, j);
-    if (!inside(x, z, MAIN) && !(hqOn && inside(x, z, WLB)) && !inside(x, z, TERM) && !inside(x, z, DM) && !inside(x, z, REC) && !inside(x, z, ASSEMBLY)) grid[j * GW + i] = 1; // staff stay indoors (and out on the lawn for drills)
+    if (!inside(x, z, MAIN) && !(hqOn && inside(x, z, WLB)) && !inside(x, z, TERM) && !inside(x, z, DM) && !inside(x, z, REC) && !(paidOn && inside(x, z, PAIDW)) && !inside(x, z, ASSEMBLY)) grid[j * GW + i] = 1; // staff stay indoors (and out on the lawn for drills)
   }
 }
 export function nearestFree(i, j) {
@@ -278,7 +279,7 @@ const pools = () => ({
 });
 export const spots = { main: pools(), wl: pools(), term: pools() };
 export const layout = {
-  desks: [], cowork: [], mcpOffices: [], sessions: [], boss: null, archive: null, reception: null, hrDesk: null, cand: [],
+  desks: [], cowork: [], mcpOffices: [], paidDesks: [], sessions: [], boss: null, archive: null, reception: null, hrDesk: null, cand: [],
   dmDesks: [], wlOffices: [], wlFuture: {}, fair: {}, planSpots: [], clashSpots: [], assembly: [], lab: null, wlReception: null, pools: [], cabinets: [], exit: { main: null, wl: null, term: null }, terminals: [], waitSpots: [],
 };
 
@@ -485,7 +486,7 @@ function buildPools() {
 
 // ------------------------------------------------------------------ boards: the campus lawn
 function site() {
-  const bx0 = REC.x0 - 4, bx1 = (hqOn ? WLB.x1 : TERM.x1) + 4, bz0 = MAIN.z0 - 4, bz1 = MAIN.z1 + 5;
+  const bx0 = (paidOn ? PAIDW.x0 : REC.x0) - 4, bx1 = (hqOn ? WLB.x1 : TERM.x1) + 4, bz0 = MAIN.z0 - 4, bz1 = MAIN.z1 + 5;
   box(bx1 - bx0, 0.6, bz1 - bz0, '#D3A77A', (bx0 + bx1) / 2, -0.62, (bz0 + bz1) / 2, { shadow: false });
   box(bx1 - bx0, 0.02, bz1 - bz0, '#BFE3A0', (bx0 + bx1) / 2, -0.03, (bz0 + bz1) / 2, { shadow: false });
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(500, 500).rotateX(-Math.PI / 2), M('#9CC57F'));
@@ -504,7 +505,7 @@ function site() {
   for (let z = TERM.z1 + 0.25; z < 11.5; z += 0.5) for (const x of [25.25, 25.75]) put('tile', x, z, 0, { tint: '#DAD5CC', tintParts: ['tint'], shadow: false });
   const trees = [[-22, -15.5], [-17, -16], [-9, -16.2], [-2, -15.8], [6, -16.1], [14, -15.6], [22.5, -15.5], [29, -15.6], [38, -14.5], [46, -15], [55, -14.6], [63.6, -8], [63.8, 1], [63.4, 10], [61, -14.8],
     [-42.5, -6], [-42.2, 3], [-42.6, 11], [-42.4, -15.5], [-21, 15.8], [-12, 15.6], [2, 16], [12, 16.2], [20.5, 16.2], [29, 16], [44, 15.4], [52, 16]];
-  trees.filter(([x]) => x < bx1 - 1).forEach(([x, z], k) => put(['tree_round', 'tree_pine', 'bush', 'tree_round'][k % 4], x, z, k * 1.7, { s: k % 4 === 2 ? 1.6 : 1.25 + (k % 3) * 0.15 }));
+  trees.map(([x, z]) => (paidOn && x < -40 && x > -44 ? [-62.5, z] : [x, z])).filter(([x]) => x < bx1 - 1).forEach(([x, z], k) => put(['tree_round', 'tree_pine', 'bush', 'tree_round'][k % 4], x, z, k * 1.7, { s: k % 4 === 2 ? 1.6 : 1.25 + (k % 3) * 0.15 }));
 }
 
 // ------------------------------------------------------------------ the main office (Clawd Mifflin)
@@ -943,6 +944,31 @@ function buildRec(fair) {
   for (const z of [-9, 0, 8]) put('dev_wall_light', R.x0 + 0.08, z, Math.PI / 2);
 }
 
+// ------------------------------------------------------------------ the paid wing: everyone who needs a paid plan or credits
+// Pods of six desks, like the bullpen, one desk per paid plugin, MCP server or skill. The way in is the door in the
+// BIM lab's west wall, so walking here means walking past the free staff first.
+function buildPaid(count) {
+  const W = PAIDW;
+  wallLine(W.x0, W.z0, W.x1, W.z0, { full: true, windows: true });
+  wallLine(W.x0, W.z0, W.x0, W.z1, { full: true, windows: true });
+  wallLine(W.x0, W.z1, W.x1, W.z1, { windows: true });
+  wallLine(W.x1, 3, W.x1, W.z1, { doors: [[7.5, 8.5]] });
+  zone(W.x0, W.z0, W.x1, W.z1, '#B45309', { mix: 0.16, label: 'PAID WING', labelW: 4.4, sub: 'needs a paid plan or credits', labelZ: W.z1 - 1.1 });
+  const cols = [-55.4, -50, -44.6], rows = [-10.4, -6.5, -2.6, 1.3, 5.2, 9.1];
+  const pods = rows.flatMap((z) => cols.map((x) => [x, z])).slice(0, Math.min(18, Math.ceil(count / 6)));
+  for (const [xc, zc] of pods) {
+    box(3.3, 1.05, 0.04, '#E8B86B', xc, 0, zc);
+    for (let i = -1; i <= 1; i++) {
+      layout.paidDesks.push(desk(xc + i * 1.1, zc - 0.29, Math.PI, { pc: i !== 0, chairTint: '#B45309' }));
+      layout.paidDesks.push(desk(xc + i * 1.1, zc + 0.29, 0, { pc: i === 0, chairTint: '#B45309' }));
+    }
+    layout.pools.push([xc - 1.1, zc], [xc + 1.1, zc]);
+  }
+  for (const [x, z, k] of [[W.x0 + 0.6, W.z0 + 0.6, 'tree_round'], [W.x0 + 0.6, W.z1 - 0.6, 'bush'], [W.x1 - 0.7, W.z0 + 0.6, 'bush']]) plant(x, z, 1, k);
+  for (const z of [-9, 0, 9]) put('dev_wall_light', W.x0 + 0.08, z, Math.PI / 2);
+  put('dev_dispenser', W.x1 - 0.6, W.z1 - 0.6, 0, { block: true });
+}
+
 // ------------------------------------------------------------------ the usage TV, clock and Employee of the Month
 export let tv, eom, clockHands, dundieBoard, ciBoard, payBoard;
 /** A canvas board on a wall facing +z. */
@@ -1066,13 +1092,16 @@ export function branchFloor(machine) {
 
 export function buildCampus(opts) {
   hqOn = !!opts.hq;
+  paidOn = (opts.paidCount || 0) > 0;
   LIMIT.x1 = hqOn ? 70 : 40;
+  LIMIT.x0 = paidOn ? -68 : -48;
   site();
   buildMain(opts);
   if (hqOn) buildWL(opts.hq);
   buildTerminals();
   buildScranton();
   buildRec(opts.fair || []);
+  if (paidOn) buildPaid(opts.paidCount);
   buildAssembly();
   buildBoards();
   buildFloor(MAIN);
@@ -1080,6 +1109,7 @@ export function buildCampus(opts) {
   buildFloor(TERM);
   buildFloor(DM);
   buildFloor(REC);
+  if (paidOn) buildFloor(PAIDW);
   buildWalls();
   buildSkyline();
   commitKit();

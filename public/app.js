@@ -27,6 +27,7 @@ const VIEWS = {
   wlhr: [[58, 14, 13], [58, 0, -1]],
   term: [[25.5, 10, 17], [25.5, 0, 5]],
   lab: [[-31, 9, 15], [-37, 0, 4]],
+  paid: [[-50, 30, 27], [-50, 0, -1]],
   branch: [[25.5, 14, 19], [25.5, 3.4, 5]],
   rec: [[-20, 16, 9], [-27, 0, -4.5]],
   fair: [[-27, 11, 19], [-27, 0, 8]],
@@ -523,7 +524,7 @@ function applyState(s) {
   renderStats();
   renderLegend();
   if (ctx.selected && !$('panel').hidden && agents.has(ctx.selected.id)) select(ctx.selected);
-  if (!$('registry').hidden) renderRegistry();
+  if (!$('registry').hidden && registryFilter !== 'advice') renderRegistry();
 }
 
 let polling = false;
@@ -613,11 +614,39 @@ function openRegistry() {
   renderRegistry();
   if (document.body.classList.contains('compact')) setDock(false);
 }
+// Advice: what to fix, trim or swap (the server works it out from what is installed)
+function renderAdvice(q) {
+  const el = $('registry-list'), groups = ctx.state?.advice || [];
+  let n = 0;
+  el.replaceChildren(...groups.map((g) => {
+    const box = document.createElement('div'); box.className = 'advice';
+    const h = document.createElement('div'); h.className = 'name'; h.textContent = g.title;
+    const why = document.createElement('div'); why.className = 'desc wrap'; why.textContent = g.why;
+    box.append(h, why);
+    const items = g.items.filter((i) => !q || `${i.name} ${i.why}`.toLowerCase().includes(q));
+    for (const i of items) {
+      const row = document.createElement('div'); row.className = 'advice-row';
+      const nm = document.createElement('span'); nm.className = 'an'; nm.textContent = i.name;
+      const w = document.createElement('span'); w.className = 'aw'; w.textContent = i.why;
+      const cmd = document.createElement('code'); cmd.textContent = i.cmd; cmd.title = 'Click to copy';
+      cmd.onclick = () => navigator.clipboard?.writeText(i.cmd).then(() => { cmd.textContent = 'Copied'; setTimeout(() => (cmd.textContent = i.cmd), 1200); }).catch(() => {});
+      row.append(nm, w, cmd);
+      box.append(row);
+    }
+    n += items.length;
+    return box;
+  }));
+  if (!groups.length) el.textContent = 'Nothing to fix right now.';
+  $('registry-count').textContent = `${groups.length} recommendation${groups.length === 1 ? '' : 's'} · ${n} item${n === 1 ? '' : 's'}`;
+}
 function renderRegistry() {
   const q = ($('registry-search').value || '').toLowerCase().trim();
+  if (registryFilter === 'advice') return renderAdvice(q);
   const list = [...agents.values()].filter((a) => {
     const d = a.def;
-    if (registryFilter !== 'all' && d.kind !== registryFilter) return false;
+    if (registryFilter === 'paid' || registryFilter === 'account') { if (d.cost !== registryFilter) return false; }
+    else if (registryFilter === 'free') { if (d.cost || !['plugin', 'mcp', 'skill'].includes(d.kind)) return false; }
+    else if (registryFilter !== 'all' && d.kind !== registryFilter) return false;
     if (q && ![d.name, d.id, d.desc, d.vendor, d.author, d.category].some((v) => v?.toLowerCase().includes(q))) return false;
     return true;
   }).sort((a, b) => (a.def.name || a.def.id).localeCompare(b.def.name || b.def.id));
@@ -638,7 +667,10 @@ function renderRegistry() {
     else if (status === 'recommended') badge.classList.add('candidate');
     const kindBadge = document.createElement('span'); kindBadge.className = 'badge'; kindBadge.textContent = d.kind === 'candidate' ? 'plugin' : d.kind;
     const vendor = document.createElement('span'); vendor.textContent = ctx.cast.vendors[d.vendor]?.label || d.author || d.vendor || '';
-    meta.append(badge, kindBadge, vendor);
+    meta.append(badge, kindBadge);
+    if (d.cost) { const c = document.createElement('span'); c.className = `badge cost-${d.cost}`; c.textContent = d.cost === 'paid' ? 'paid' : 'free tier'; c.title = d.costWhy || ''; meta.append(c); }
+    else if (['plugin', 'mcp', 'skill'].includes(d.kind)) { const c = document.createElement('span'); c.className = 'badge cost-free'; c.textContent = 'free'; meta.append(c); }
+    meta.append(vendor);
     info.append(name, desc, meta);
     // actions
     const actions = document.createElement('div'); actions.className = 'actions';
@@ -828,13 +860,16 @@ async function boot() {
   }
   const chars = first.characters.filter((c) => c.id !== 'generic');
   for (const c of chars) c.kind ||= 'plugin';
-  const mcp = chars.filter((c) => c.kind === 'mcp');
+  const isPaid = (c) => c.cost === 'paid' && ['plugin', 'skill', 'mcp'].includes(c.kind);
+  const paidCount = chars.filter(isPaid).length;
+  const mcp = chars.filter((c) => c.kind === 'mcp' && !isPaid(c));
   const family = chars.filter((c) => c.kind === 'core' || ((c.kind === 'plugin' || c.kind === 'skill') && c.vendor === 'anthropic')).length;
   buildCampus({
     mcpCount: mcp.length, mcpTints: mcp.map((c) => colorOf(c)), podCount: Math.min(8, Math.ceil((family + 4) / 6)),
-    hq: ctx.hq, fair: ctx.cast.fair,
+    hq: ctx.hq, fair: ctx.cast.fair, paidCount,
   });
-  for (const c of [...chars.filter((c) => c.kind !== 'mcp'), ...mcp]) addAgent(c);
+  document.querySelector('.dock [data-zone=paid]').hidden = !paidCount;
+  for (const c of [...chars.filter((c) => c.kind !== 'mcp' || isPaid(c)), ...mcp]) addAgent(c);
   if (ctx.hq) hireWL();
   if (source === 'local') {
     // the Mac remembers the live switch; follow it
