@@ -85,7 +85,7 @@ function ambient(t) {
 export const alerts = { on: store.get('clawd-mifflin-alerts') === '1' && typeof Notification !== 'undefined' && Notification.permission === 'granted' };
 // Phone alerts: with the live view (or on the Mac's page) Alerts also subscribes this browser to Web Push through
 // the relay, so the alert arrives with the page closed; on iPhone that needs the Home Screen app.
-const RELAY_ORIGIN = 'https://clawd-mifflin.aisymikhailkmb.workers.dev';
+const RELAY_ORIGIN = 'https://clawd-mifflin.mikachufm2202.workers.dev';
 const keyBytes = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4)), (c) => c.charCodeAt(0));
 async function pushSubscribe(on, source, pass) {
   const reg = await navigator.serviceWorker.ready;

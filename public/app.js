@@ -313,7 +313,7 @@ $('panel-close').onclick = () => { $('panel').hidden = true; ctx.selected = null
 // The public site shows nothing until a password is entered at the gate. The demo password opens the demo, whose
 // data (state.enc) is sealed with it (PBKDF2 + AES-GCM). The live password opens the live view through the relay,
 // and only that brings the private HQ along. The Mac's own page needs neither.
-const RELAY = 'https://clawd-mifflin.aisymikhailkmb.workers.dev/state';
+const RELAY = 'https://clawd-mifflin.mikachufm2202.workers.dev/state';
 const PASS_KEY = 'clawd-mifflin-pass', DEMO_KEY = 'clawd-mifflin-demo', PAUSE_KEY = 'clawd-mifflin-paused';
 async function unseal(box, password) {
   try {
